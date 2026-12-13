@@ -112,6 +112,9 @@ export default function Chat({ onClose, identity, roomCode }) {
     }
   };
 
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const recTimerRef = useRef(null);
+
   const startRecording = async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -138,6 +141,10 @@ export default function Chat({ onClose, identity, roomCode }) {
 
       mediaRecorder.start();
       setIsRecording(true);
+      setRecordingSeconds(0);
+      recTimerRef.current = setInterval(() => {
+        setRecordingSeconds(prev => prev + 1);
+      }, 1000);
     } catch (err) {
       console.error("Error accessing microphone:", err);
       alert("Microphone access denied. Please allow microphone permissions.");
@@ -148,6 +155,7 @@ export default function Chat({ onClose, identity, roomCode }) {
     if (mediaRecorderRef.current && isRecording) {
       mediaRecorderRef.current.stop();
       setIsRecording(false);
+      if (recTimerRef.current) clearInterval(recTimerRef.current);
     }
   };
 
@@ -155,11 +163,19 @@ export default function Chat({ onClose, identity, roomCode }) {
     e.preventDefault();
     if ((!input.trim() && !mediaBase64) || !socket) return;
     
-    const newMsg = { id: Date.now(), sender: identity, text: input, mediaBase64, roomCode };
+    const newMsg = {
+      id: Date.now(),
+      sender: identity,
+      text: input,
+      mediaBase64,
+      duration: recordingSeconds || 0,
+      roomCode
+    };
     socket.emit("chatMessage", newMsg);
     
     setInput("");
     setMediaBase64(null);
+    setRecordingSeconds(0);
   };
 
   useEffect(() => {
@@ -167,7 +183,7 @@ export default function Chat({ onClose, identity, roomCode }) {
   }, [messages]);
 
   return (
-    <Window title="SECURE_CHAT.exe" onClose={onClose} icon={MessageSquare}>
+    <Window title="CHAT" onClose={onClose} icon={MessageSquare}>
       <div className="flex flex-col h-full font-sans">
         <div className="flex-1 overflow-y-auto space-y-4 mb-4 pr-2 pb-4 hide-scrollbar">
           {messages.map((msg, idx) => {
@@ -196,7 +212,7 @@ export default function Chat({ onClose, identity, roomCode }) {
                     {msg.mediaUrl && (
                       <div className="mb-2">
                         {msg.mediaType === "video" || msg.mediaType === "audio" || msg.mediaUrl.endsWith(".webm") || msg.mediaUrl.endsWith(".mp4") ? (
-                          <AudioPlayer src={msg.mediaUrl} />
+                          <AudioPlayer src={msg.mediaUrl} duration={msg.duration || 0} />
                         ) : (
                           <img 
                             src={msg.mediaUrl} 

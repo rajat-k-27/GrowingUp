@@ -211,7 +211,7 @@ export default function SharedBrain({ onClose, identity, roomCreator, roomCode }
   };
 
   return (
-    <Window title="LEDGER.exe" onClose={onClose} icon={Wallet}>
+    <Window title="LEDGER" onClose={onClose} icon={Wallet}>
       <div className="flex flex-col h-full bg-[#050508] p-4 font-mono overflow-y-auto hide-scrollbar relative">
         
         {/* Settlement Modal */}

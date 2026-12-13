@@ -40,16 +40,24 @@ export default function BroNet({ identity, roomCode, onExitRoom }) {
       }
     });
 
+    socket.on("userLeft", (data) => {
+      if (data && data.username) {
+        const leftUser = data.username.trim().toLowerCase();
+        setOnlinePartners((prev) => prev.filter((u) => u && u.trim().toLowerCase() !== leftUser));
+      }
+    });
+
     return () => {
       socket.off("connect", handleConnect);
       socket.off("roomUsers");
       socket.off("roomMembers");
+      socket.off("userLeft");
       // Intentionally NOT emitting leaveRoom here so refresh keeps the user in the room
     };
   }, [socket, identity, roomCode]);
 
   const handleExit = () => {
-    socket.emit("leaveRoom");
+    socket.emit("leaveRoom", { roomCode, username: identity });
     onExitRoom();
   };
 

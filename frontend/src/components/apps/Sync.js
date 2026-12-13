@@ -21,30 +21,47 @@ export default function Sync({ onClose, identity, roomCode }) {
   const isSeeking = useRef(false);
 
   // 1. Sync state from server (Listening)
+  const urlRef = useRef(url);
+  useEffect(() => {
+    urlRef.current = url;
+  }, [url]);
+
   useEffect(() => {
     if (!socket) return;
     
     const handleSyncState = (data) => {
-      if (data.url && data.url !== url) {
+      if (!data) return;
+
+      if (data.url && data.url !== urlRef.current) {
+        urlRef.current = data.url;
         setUrl(data.url);
         setInputUrl(data.url);
-        setIsReady(false); // Reset ready state for new video
+        setIsReady(false);
       }
       
-      if (data.playing !== undefined) {
+      if (data.playing !== undefined && data.playing !== isPlayingRef.current) {
         isPlayingRef.current = data.playing;
         setPlaying(data.playing);
+        try {
+          const internal = playerRef.current?.getInternalPlayer();
+          if (data.playing) {
+            internal?.playVideo?.();
+          } else {
+            internal?.pauseVideo?.();
+          }
+        } catch(e) {}
       }
       
-      if (data.playedSeconds !== undefined && playerRef.current && isReady) {
-        // Only seek if we're out of sync by more than 2 seconds
+      if (data.playedSeconds !== undefined && playerRef.current) {
         try {
           const currentTime = playerRef.current.getCurrentTime() || 0;
-          if (Math.abs(currentTime - data.playedSeconds) > 2) {
-            isSeeking.current = true; // Mark as programmatic to prevent echo
+          if (Math.abs(currentTime - data.playedSeconds) > 3) {
+            isSeeking.current = true;
             playerRef.current.seekTo(data.playedSeconds, "seconds");
+            playerRef.current.getInternalPlayer()?.seekTo?.(data.playedSeconds, true);
             lastProgressTime.current = data.playedSeconds;
-            setTimeout(() => { isSeeking.current = false; }, 1000); // Reset after seek finishes
+            setPlayedSeconds(data.playedSeconds);
+            setTimeout(() => { isSeeking.current = false; }, 1000);
           }
         } catch (e) {
           console.error("Seek error:", e);
@@ -64,18 +81,14 @@ export default function Sync({ onClose, identity, roomCode }) {
       socket.off("sync_state", handleSyncState);
       socket.off("connect", fetchSyncState);
     };
-  }, [socket, url, isReady, roomCode]);
+  }, [socket, roomCode]);
 
   // 2. Load Video
   const handleLoad = (e) => {
     e.preventDefault();
     if (!inputUrl) return;
     
-    // Basic formatting fix for youtu.be to ensure player compatibility
     let finalUrl = inputUrl;
-    
-    // Convert youtu.be share links to standard youtube.com format
-    // This prevents ReactPlayer from failing the regex and defaulting to a native <video> tag (which causes the black screen)
     if (finalUrl.includes('youtu.be/')) {
       try {
         const videoId = finalUrl.split('youtu.be/')[1].split('?')[0];
@@ -89,8 +102,11 @@ export default function Sync({ onClose, identity, roomCode }) {
     }
     
     setUrl(finalUrl);
-    setPlaying(false); // Do not auto-play to respect browser policies
+    urlRef.current = finalUrl;
+    setPlaying(false);
+    isPlayingRef.current = false;
     setIsReady(false);
+    setPlayedSeconds(0);
     
     if (socket) {
       socket.emit("sync_update", { url: finalUrl, playing: false, playedSeconds: 0, roomCode });
@@ -103,7 +119,7 @@ export default function Sync({ onClose, identity, roomCode }) {
       isPlayingRef.current = true;
       setPlaying(true);
       if (socket) {
-        socket.emit("sync_update", { url, playing: true, playedSeconds: playerRef.current?.getCurrentTime() || 0, roomCode });
+        socket.emit("sync_update", { url, playing: true, playedSeconds: playerRef.current?.getCurrentTime() || playedSeconds, roomCode });
       }
     }
   };
@@ -113,22 +129,42 @@ export default function Sync({ onClose, identity, roomCode }) {
       isPlayingRef.current = false;
       setPlaying(false);
       if (socket) {
-        socket.emit("sync_update", { url, playing: false, playedSeconds: playerRef.current?.getCurrentTime() || 0, roomCode });
+        socket.emit("sync_update", { url, playing: false, playedSeconds: playerRef.current?.getCurrentTime() || playedSeconds, roomCode });
       }
     }
   };
 
   const togglePlay = () => {
-    playing ? handlePause() : handlePlay();
+    const nextPlaying = !playing;
+    setPlaying(nextPlaying);
+    isPlayingRef.current = nextPlaying;
+    try {
+      const internal = playerRef.current?.getInternalPlayer();
+      if (nextPlaying) {
+        internal?.playVideo?.();
+      } else {
+        internal?.pauseVideo?.();
+      }
+    } catch(e) {}
+
+    if (socket) {
+      socket.emit("sync_update", {
+        url,
+        playing: nextPlaying,
+        playedSeconds: playerRef.current?.getCurrentTime() || playedSeconds,
+        roomCode
+      });
+    }
   };
 
   // 4. Seek Action (Dragging Slider)
   const handleSeekChange = (e) => {
     const time = parseFloat(e.target.value);
     setPlayedSeconds(time);
-    if (playerRef.current && isReady) {
+    if (playerRef.current) {
       try {
         playerRef.current.seekTo(time, "seconds");
+        playerRef.current.getInternalPlayer()?.seekTo?.(time, true);
       } catch(e) {}
     }
   };
@@ -137,8 +173,15 @@ export default function Sync({ onClose, identity, roomCode }) {
   const handleSeekMouseUp = (e) => {
     isSeeking.current = false;
     const time = parseFloat(e.target.value);
+    setPlayedSeconds(time);
+    if (playerRef.current) {
+      try {
+        playerRef.current.seekTo(time, "seconds");
+        playerRef.current.getInternalPlayer()?.seekTo?.(time, true);
+      } catch(e) {}
+    }
     if (socket) {
-      socket.emit("sync_update", { url, playing, playedSeconds: time, roomCode });
+      socket.emit("sync_update", { url, playing: isPlayingRef.current, playedSeconds: time, roomCode });
     }
   };
 
@@ -178,7 +221,7 @@ export default function Sync({ onClose, identity, roomCode }) {
   };
 
   return (
-    <Window title="SYNC.exe" onClose={onClose} icon={PlayCircle}>
+    <Window title="SYNC" onClose={onClose} icon={PlayCircle}>
       <div className="flex flex-col h-full font-sans gap-4">
         
         {/* URL Input Bar */}
@@ -247,17 +290,19 @@ export default function Sync({ onClose, identity, roomCode }) {
                 type="range" 
                 min={0} 
                 max={duration || 100}
+                step="any"
                 value={playedSeconds}
-                onMouseDown={() => isSeeking.current = true}
+                onMouseDown={() => { isSeeking.current = true; }}
+                onTouchStart={() => { isSeeking.current = true; }}
                 onMouseUp={handleSeekMouseUp}
+                onTouchEnd={handleSeekMouseUp}
                 onChange={handleSeekChange}
-                className="w-full accent-blue-500 h-1 bg-gray-700 rounded-lg appearance-none cursor-pointer"
+                className="w-full accent-blue-500 h-1.5 bg-gray-700 rounded-lg appearance-none cursor-pointer"
               />
               <div className="flex items-center justify-between">
                 <button 
                   onClick={togglePlay}
                   className="w-12 h-12 flex items-center justify-center bg-blue-600 hover:bg-blue-500 text-white rounded-full transition-colors shadow-[0_0_15px_rgba(37,99,235,0.4)] cursor-pointer"
-                  disabled={!isReady}
                 >
                   {playing ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" className="ml-1" />}
                 </button>

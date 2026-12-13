@@ -3,11 +3,26 @@
 import { useState, useRef, useEffect } from "react";
 import { Play, Pause } from "lucide-react";
 
-export default function AudioPlayer({ src }) {
+export default function AudioPlayer({ src, duration: initialDuration = 0 }) {
   const [isPlaying, setIsPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
-  const [duration, setDuration] = useState(0);
+  const [duration, setDuration] = useState(initialDuration || 0);
+  const [isError, setIsError] = useState(false);
   const audioRef = useRef(null);
+
+  const isValidSrc = !!(src && typeof src === "string" && !src.includes("SIMULATED_VOICE"));
+
+  useEffect(() => {
+    setIsError(false);
+    setIsPlaying(false);
+    setProgress(0);
+  }, [src]);
+
+  useEffect(() => {
+    if (initialDuration > 0) {
+      setDuration(initialDuration);
+    }
+  }, [initialDuration]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -51,10 +66,16 @@ export default function AudioPlayer({ src }) {
 
     if (isPlaying) {
       audio.pause();
+      setIsPlaying(false);
     } else {
-      audio.play().catch(e => console.error("Playback failed", e));
+      audio.play()
+        .then(() => setIsPlaying(true))
+        .catch(e => {
+          console.warn("Audio playback failed:", e?.message);
+          setIsError(true);
+          setIsPlaying(false);
+        });
     }
-    setIsPlaying(!isPlaying);
   };
 
   const handleSeek = (e) => {
@@ -75,11 +96,17 @@ export default function AudioPlayer({ src }) {
 
   return (
     <div className="flex items-center gap-3 bg-[#111] rounded-full px-4 py-2 border border-gray-800 w-full max-w-[260px] shadow-lg">
-      <audio ref={audioRef} src={src} preload="metadata" />
+      <audio 
+        ref={audioRef} 
+        src={isValidSrc ? src : undefined} 
+        preload="metadata" 
+        onError={() => setIsError(true)}
+      />
       
       <button 
         onClick={togglePlay}
-        className="w-10 h-10 flex-shrink-0 flex items-center justify-center bg-blue-500 text-white rounded-full hover:bg-blue-600 transition-colors shadow-md"
+        disabled={!isValidSrc || isError}
+        className="w-10 h-10 flex-shrink-0 flex items-center justify-center bg-blue-500 disabled:bg-gray-700 text-white rounded-full hover:bg-blue-600 transition-colors shadow-md cursor-pointer disabled:cursor-not-allowed"
       >
         {isPlaying ? <Pause size={18} className="fill-current" /> : <Play size={18} className="fill-current ml-1" />}
       </button>

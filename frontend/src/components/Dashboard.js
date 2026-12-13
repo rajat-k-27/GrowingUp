@@ -73,7 +73,10 @@ export default function Dashboard({ user, onJoinRoom, onLogout }) {
         >
         {/* Left Col: Rooms List */}
         <div className="flex-1 glass-panel border border-gray-800 p-6 flex flex-col h-[400px] md:h-[600px] rounded-xl">
-          <h2 className="text-xl font-bold text-green-500 tracking-widest mb-6 border-b border-gray-800 pb-4">YOUR CONNECTIONS</h2>
+          <h2 className="text-xl font-bold text-green-500 tracking-widest mb-6 border-b border-gray-800 pb-4 flex items-center justify-between">
+            <span>YOUR CONNECTIONS</span>
+            <span className="text-sm font-normal text-gray-500 font-mono tracking-normal">({rooms.length})</span>
+          </h2>
 
           <div className="flex-1 overflow-y-auto space-y-4 pr-2">
             {rooms.length === 0 ? (

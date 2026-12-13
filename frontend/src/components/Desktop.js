@@ -44,14 +44,14 @@ export default function Desktop({ identity, roomCode, onExitRoom }) {
   }, [socket]);
 
   const icons = [
-    { name: "DROP.exe", icon: Package, color: "text-blue-400", onClick: () => setShowDrop(true) },
-    { name: "LEDGER.exe", icon: Wallet, color: "text-green-500", onClick: () => setActiveWindow("BRAIN") },
-    { name: "MEMORIES.exe", icon: Camera, color: "text-yellow-400", onClick: () => setActiveWindow("MEMORIES") },
-    { name: "SYNC.exe", icon: PlayCircle, color: "text-blue-400", onClick: () => setActiveWindow("SYNC") },
-    { name: "DRAW.exe", icon: Palette, color: "text-purple-400", onClick: () => setActiveWindow("DRAW") },
-    { name: "ACHIEVEMENTS.exe", icon: Trophy, color: "text-yellow-500", onClick: () => setActiveWindow("ACHIEVEMENTS") },
-    { name: "SECRET.exe", icon: Lock, color: "text-gray-500", onClick: () => setActiveWindow("SECRET") },
-    { name: "CHAT.exe", icon: MessageSquare, color: "text-green-400", onClick: () => setActiveWindow("CHAT") },
+    { name: "DROP", icon: Package, color: "text-blue-400", onClick: () => setShowDrop(true) },
+    { name: "LEDGER", icon: Wallet, color: "text-green-500", onClick: () => setActiveWindow("BRAIN") },
+    { name: "MEMORIES", icon: Camera, color: "text-yellow-400", onClick: () => setActiveWindow("MEMORIES") },
+    { name: "SYNC", icon: PlayCircle, color: "text-blue-400", onClick: () => setActiveWindow("SYNC") },
+    { name: "DRAW", icon: Palette, color: "text-purple-400", onClick: () => setActiveWindow("DRAW") },
+    { name: "ACHIEVEMENTS", icon: Trophy, color: "text-yellow-500", onClick: () => setActiveWindow("ACHIEVEMENTS") },
+    { name: "SECRET", icon: Lock, color: "text-gray-500", onClick: () => setActiveWindow("SECRET") },
+    { name: "CHAT", icon: MessageSquare, color: "text-green-400", onClick: () => setActiveWindow("CHAT") },
   ];
 
   return (
@@ -159,7 +159,7 @@ export default function Desktop({ identity, roomCode, onExitRoom }) {
                 </button>
               </div>
               <div className="grid grid-cols-3 gap-6 p-6 overflow-y-auto mb-10">
-                {icons.filter(i => i.name !== "DROP.exe" && i.name !== "CHAT.exe").map((item, i) => (
+                {icons.filter(i => i.name !== "DROP" && i.name !== "CHAT").map((item, i) => (
                   <button
                     key={i}
                     onClick={() => {

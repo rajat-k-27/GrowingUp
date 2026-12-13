@@ -9,7 +9,7 @@ export default function BootSequence({ onComplete }) {
   const containerRef = useRef(null);
 
   const bootLines = [
-    "BOOTING BRO.exe...",
+    "BOOTING BRO OS...",
     "[OK] Loading friendship kernel...",
     "[OK] Connecting to BRO-NET...",
     "[OK] Searching for second braincell...",
@@ -35,7 +35,7 @@ export default function BootSequence({ onComplete }) {
     "EMOTIONAL DAMAGE:",
     "LOADING...",
     "████████████████████ 100%",
-    "WELCOME TO BRO.exe",
+    "WELCOME TO BRO OS",
   ];
 
   useEffect(() => {

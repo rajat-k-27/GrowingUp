@@ -500,7 +500,7 @@ export default function Draw({ onClose, identity, roomCode }) {
   }, [identity, roomCode]);
 
   return (
-    <Window title="DRAW.exe // PRO STUDIO" onClose={onClose} icon={Palette} width="max-w-5xl">
+    <Window title="DRAW // PRO STUDIO" onClose={onClose} icon={Palette} width="max-w-5xl">
       <div className="flex flex-col h-full font-sans select-none">
         
         {/* Modern Studio Glassmorphic Header Toolbar */}
@@ -669,18 +669,10 @@ export default function Draw({ onClose, identity, roomCode }) {
             <button
               onClick={clearMyStrokes}
               className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red-600/20 hover:bg-red-600/40 border border-red-500/40 text-red-400 hover:text-red-200 transition-all text-xs font-mono font-bold cursor-pointer"
-              title="Clear only your strokes"
+              title="Clear your drawing strokes"
             >
               <Trash2 size={14} />
-              <span className="hidden md:inline">CLEAR MINE</span>
-            </button>
-
-            <button
-              onClick={clearAllStrokes}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red-950/40 hover:bg-red-900/60 border border-red-800/60 text-red-500 hover:text-red-300 transition-all text-xs font-mono font-bold cursor-pointer"
-              title="Clear entire whiteboard for everyone"
-            >
-              <span className="hidden lg:inline">CLEAR ALL</span>
+              <span className="hidden md:inline">CLEAR</span>
             </button>
           </div>
         </div>

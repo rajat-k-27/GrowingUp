@@ -1,7 +1,7 @@
 "use client";
 
 import Window from "../Window";
-import { Camera, Image as ImageIcon, Send, Clock, Calendar, Trash2 } from "lucide-react";
+import { Camera, Image as ImageIcon, Send, Clock, Calendar, Trash2, Pencil, Check, X } from "lucide-react";
 import { useState, useEffect, useRef } from "react";
 import { motion } from "framer-motion";
 import { useSocket } from "../SocketProvider";
@@ -17,6 +17,11 @@ export default function Memories({ onClose, identity, roomCode }) {
   const [imageStr, setImageStr] = useState(null);
   const [expandedImage, setExpandedImage] = useState(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState(null);
+
+  // Edit State
+  const [editingId, setEditingId] = useState(null);
+  const [editDesc, setEditDesc] = useState("");
+
   const fileInputRef = useRef(null);
 
   useEffect(() => {
@@ -42,6 +47,12 @@ export default function Memories({ onClose, identity, roomCode }) {
     const handleMemoryDeleted = (id) => {
       setMemories(prev => prev.filter(m => m.id !== id && m._id !== id));
     };
+
+    const handleMemoryUpdated = (updated) => {
+      setMemories(prev =>
+        prev.map(m => (m.id === updated.id || m._id === updated.id ? { ...m, ...updated, description: updated.caption || updated.description } : m))
+      );
+    };
     
     const fetchInit = () => {
       socket.emit("getMemories", roomCode);
@@ -53,12 +64,14 @@ export default function Memories({ onClose, identity, roomCode }) {
     socket.on("newMemory", handleNewMemory);
     socket.on("memoriesList", handleMemoriesList);
     socket.on("memoryDeleted", handleMemoryDeleted);
+    socket.on("memoryUpdated", handleMemoryUpdated);
 
     return () => {
       socket.off("connect", fetchInit);
       socket.off("newMemory", handleNewMemory);
       socket.off("memoriesList", handleMemoriesList);
       socket.off("memoryDeleted", handleMemoryDeleted);
+      socket.off("memoryUpdated", handleMemoryUpdated);
     };
   }, [socket, roomCode]);
 
@@ -131,7 +144,7 @@ export default function Memories({ onClose, identity, roomCode }) {
   };
 
   return (
-    <Window title="MEMORIES.exe" onClose={onClose} icon={Camera} width="max-w-2xl">
+    <Window title="MEMORIES" onClose={onClose} icon={Camera} width="max-w-2xl">
       <div className="flex flex-col h-full font-sans">
         
         {/* Memory Feed */}
@@ -169,9 +182,25 @@ export default function Memories({ onClose, identity, roomCode }) {
                   <div className="flex items-center gap-2">
                     <span className="font-bold text-sm text-purple-400 font-mono tracking-widest">{mem.author}</span>
                     {mem.author === identity && (
-                      <button onClick={() => setDeleteConfirmId(mem.id || mem._id)} className="text-gray-600 hover:text-red-500 transition-colors">
-                        <Trash2 size={14} />
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          onClick={() => {
+                            setEditingId(mem.id || mem._id);
+                            setEditDesc(mem.description || mem.caption || "");
+                          }}
+                          className="text-gray-500 hover:text-yellow-400 transition-colors cursor-pointer"
+                          title="Edit caption"
+                        >
+                          <Pencil size={13} />
+                        </button>
+                        <button
+                          onClick={() => setDeleteConfirmId(mem.id || mem._id)}
+                          className="text-gray-500 hover:text-red-500 transition-colors cursor-pointer"
+                          title="Delete memory"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
                     )}
                   </div>
                   <div className="flex gap-3 text-xs text-gray-500 font-mono">
@@ -179,8 +208,44 @@ export default function Memories({ onClose, identity, roomCode }) {
                     <span className="flex items-center gap-1"><Clock size={12}/> {mem.time}</span>
                   </div>
                 </div>
-                {mem.description && (
-                  <p className="text-gray-300 text-sm mt-2">{mem.description}</p>
+                {editingId === (mem.id || mem._id) ? (
+                  <div className="mt-2 flex gap-2">
+                    <input
+                      type="text"
+                      value={editDesc}
+                      onChange={(e) => setEditDesc(e.target.value)}
+                      className="flex-1 bg-black border border-purple-500 text-xs px-2 py-1 text-white outline-none rounded"
+                      autoFocus
+                    />
+                    <button
+                      onClick={() => {
+                        const targetId = mem.id || mem._id;
+                        socket.emit("updateMemory", { id: targetId, caption: editDesc.trim(), roomCode });
+                        setMemories((prev) =>
+                          prev.map((m) =>
+                            (m.id === targetId || m._id === targetId)
+                              ? { ...m, description: editDesc.trim(), caption: editDesc.trim() }
+                              : m
+                          )
+                        );
+                        setEditingId(null);
+                        toast.success("MEMORY UPDATED");
+                      }}
+                      className="bg-purple-950 border border-purple-700 text-purple-300 p-1 rounded hover:bg-purple-900"
+                    >
+                      <Check size={14} />
+                    </button>
+                    <button
+                      onClick={() => setEditingId(null)}
+                      className="bg-black border border-gray-700 text-gray-400 p-1 rounded hover:text-white"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                ) : (
+                  mem.description && (
+                    <p className="text-gray-300 text-sm mt-2">{mem.description}</p>
+                  )
                 )}
               </div>
             </motion.div>

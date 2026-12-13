@@ -141,7 +141,7 @@ export default function BroWall({ identity, roomCode }) {
                     {act.text}
                     {act.mediaUrl && (
                       <button 
-                        onClick={() => setSelectedMedia({ url: act.mediaUrl, type: act.mediaType })}
+                        onClick={() => setSelectedMedia({ url: act.mediaUrl, type: act.mediaType, duration: act.duration || 0 })}
                         className="ml-2 text-blue-500 underline hover:text-blue-400 font-bold font-mono text-[10px] tracking-widest"
                       >
                         {act.mediaType === 'image' ? '[VIEW PHOTO]' : '[LISTEN]'}
@@ -190,7 +190,7 @@ export default function BroWall({ identity, roomCode }) {
               ) : (
                 <div className="w-full bg-gray-900 p-6 rounded-xl border border-gray-800 shadow-2xl flex flex-col gap-4">
                   <span className="text-blue-400 font-mono tracking-widest text-sm font-bold">AUDIO DROP</span>
-                  <AudioPlayer src={selectedMedia.url} />
+                  <AudioPlayer src={selectedMedia.url} duration={selectedMedia.duration || 0} />
                 </div>
               )}
             </div>

@@ -11,7 +11,7 @@ export default function Japan({ onClose }) {
   ];
 
   return (
-    <Window title="JAPAN.exe" onClose={onClose} icon={Map}>
+    <Window title="JAPAN" onClose={onClose} icon={Map}>
       <div className="flex flex-col gap-6 font-mono">
         <div className="text-center border-b border-red-900/50 pb-4">
           <h2 className="text-red-500 font-bold tracking-widest text-xl mb-1">JAPAN DLC</h2>

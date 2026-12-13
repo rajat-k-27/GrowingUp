@@ -82,7 +82,7 @@ export default function Secret({ onClose, identity, roomCode }) {
 
   if (unlocked) {
     return (
-      <Window title="SECRET.exe - UNLOCKED" onClose={onClose} icon={Unlock} width="max-w-2xl">
+      <Window title="SECRET - UNLOCKED" onClose={onClose} icon={Unlock} width="max-w-2xl">
         <div className="flex flex-col h-full font-mono">
           <div className="p-4 border-b border-gray-800 flex items-center justify-between bg-red-950/20 text-red-500">
             <span className="font-bold tracking-widest text-xs">CLASSIFIED COMM CHANNEL [ {currentPin} ]</span>
@@ -123,7 +123,7 @@ export default function Secret({ onClose, identity, roomCode }) {
   }
 
   return (
-    <Window title="SECRET.exe" onClose={onClose} icon={Lock} width="max-w-md">
+    <Window title="SECRET" onClose={onClose} icon={Lock} width="max-w-md">
       <div className="flex flex-col items-center justify-center p-8 gap-6 font-mono text-center">
         <Lock size={48} className={error ? "text-red-500" : "text-gray-600"} />
         

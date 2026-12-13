@@ -26,7 +26,7 @@ export default function Roast({ onClose }) {
   };
 
   return (
-    <Window title="ROAST.exe" onClose={onClose} icon={Flame}>
+    <Window title="ROAST" onClose={onClose} icon={Flame}>
       <div className="flex flex-col items-center gap-6 font-mono">
         <div className="w-full text-center">
           <h2 className="text-orange-500 font-bold tracking-widest mb-2">PERSONALIZED ROAST ENGINE</h2>
