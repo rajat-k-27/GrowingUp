@@ -27,8 +27,8 @@ const io = new Server(server, {
     origin: '*',
   },
   maxHttpBufferSize: 1e7, // 10MB limit
-  pingInterval: 20000,    // Send heartbeat every 20s (keeps Render/Cloudflare proxy alive)
-  pingTimeout: 120000,    // 2-minute timeout: prevents accidental drops when phone locks or network jitters
+  pingInterval: 10000,    // Heartbeat every 10s keeps proxy alive
+  pingTimeout: 30000,     // 30s timeout detects closed apps & dropped connections promptly
   transports: ['websocket', 'polling'],
   allowUpgrades: true,
   connectTimeout: 45000

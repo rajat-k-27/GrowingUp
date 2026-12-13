@@ -8,6 +8,7 @@ const activitySchema = new mongoose.Schema({
   time: String,
   mediaUrl: String,
   mediaType: String,
+  duration: { type: Number, default: 0 },
   createdAt: { type: Date, default: Date.now }
 });
 

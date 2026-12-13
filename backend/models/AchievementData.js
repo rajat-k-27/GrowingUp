@@ -5,6 +5,7 @@ const achievementSchema = new mongoose.Schema({
   id: String,
   title: String,
   desc: String,
+  description: String,
   unlocked: { type: Boolean, default: false },
   unlockedBy: { type: String, default: null },
   createdAt: { type: Date, default: Date.now }

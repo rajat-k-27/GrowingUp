@@ -64,6 +64,40 @@ module.exports = (io) => {
   };
 
 
+  const getLiveRoomUsers = async (roomCode) => {
+    if (!roomCode) return [];
+    const room = roomCode.toString().trim().toUpperCase();
+    try {
+      const sockets = await io.in(room).fetchSockets();
+      const liveUsernames = Array.from(
+        new Set(
+          sockets
+            .map((s) => s.username)
+            .filter((u) => u && typeof u === 'string' && u.trim().length > 0)
+        )
+      );
+
+      // Reconcile Redis room set
+      try {
+        await redis.del(`room:${room}`);
+        if (liveUsernames.length > 0) {
+          await redis.sadd(`room:${room}`, ...liveUsernames);
+          await redis.expire(`room:${room}`, 86400);
+        }
+      } catch (err) {}
+
+      return liveUsernames;
+    } catch (e) {
+      console.error("Error fetching live room users:", e);
+      try {
+        const fallback = await redis.smembers(`room:${room}`);
+        return Array.isArray(fallback) ? fallback : [];
+      } catch {
+        return [];
+      }
+    }
+  };
+
   io.on('connection', (socket) => {
     console.log("A user connected:", socket.id);
 
@@ -73,19 +107,19 @@ module.exports = (io) => {
 
       // Leave old room if exists and different
       if (socket.roomCode && socket.roomCode !== targetRoom && socket.username) {
-        socket.leave(socket.roomCode);
-        await redis.srem(`room:${socket.roomCode}`, socket.username).catch(() => {});
-        const users = await redis.smembers(`room:${socket.roomCode}`).catch(() => []);
-        io.to(socket.roomCode).emit("roomUsers", users);
+        const oldRoom = socket.roomCode;
+        socket.leave(oldRoom);
+        await redis.srem(`room:${oldRoom}`, socket.username).catch(() => {});
+        const oldUsers = await getLiveRoomUsers(oldRoom);
+        io.to(oldRoom).emit("roomUsers", oldUsers);
+        io.to(oldRoom).emit("userLeft", { username: socket.username, roomCode: oldRoom });
       }
 
       socket.username = username;
       socket.roomCode = targetRoom;
       socket.join(targetRoom);
       
-      await redis.sadd(`room:${targetRoom}`, username).catch(() => {});
-      const updatedUsers = await redis.smembers(`room:${targetRoom}`).catch(() => [username]);
-      
+      const updatedUsers = await getLiveRoomUsers(targetRoom);
       io.to(targetRoom).emit("roomUsers", updatedUsers);
 
       try {
@@ -135,9 +169,24 @@ module.exports = (io) => {
 
     socket.on("getUserRooms", async (username) => {
       try {
-        const { UserData } = require('../models');
+        const { UserData, RoomData } = require('../models');
         const user = await UserData.findOne({ username });
-        if (user) socket.emit("userRoomsList", user.rooms);
+        if (user && user.rooms) {
+          const roomCodes = user.rooms.map(r => typeof r === 'string' ? r : r.code);
+          const actualRooms = await RoomData.find({ code: { $in: roomCodes } }).lean();
+          const roomMap = {};
+          actualRooms.forEach(ar => { if (ar.code) roomMap[ar.code] = ar.name; });
+
+          const enrichedRooms = user.rooms.map(r => {
+            const code = typeof r === 'string' ? r : r.code;
+            const existingName = typeof r === 'object' && r.name && !r.name.startsWith("ROOM ") ? r.name : null;
+            return {
+              code,
+              name: roomMap[code] || existingName || `ROOM ${code}`
+            };
+          });
+          socket.emit("userRoomsList", enrichedRooms);
+        }
       } catch(e) { console.error(e); }
     });
 
@@ -148,14 +197,41 @@ module.exports = (io) => {
         if (user) {
           let room = await RoomData.findOne({ code: roomCode });
           if (!room) {
-            room = await RoomData.create({ code: roomCode, name: roomName || "Unnamed Room", createdBy: username });
+            room = await RoomData.create({
+              code: roomCode,
+              name: roomName && roomName.trim() ? roomName.trim() : `ROOM ${roomCode}`,
+              createdBy: username
+            });
+          } else if (roomName && roomName.trim() && !roomName.startsWith("ROOM ") && roomName !== "Unnamed Room") {
+            room.name = roomName.trim();
+            await room.save();
           }
-          const exists = user.rooms.find(r => r.code === roomCode);
-          if (!exists) {
-            user.rooms.push({ code: roomCode, name: room.name });
+
+          const cleanName = room.name || `ROOM ${roomCode}`;
+          const existsIndex = user.rooms.findIndex(r => (typeof r === 'string' ? r : r.code) === roomCode);
+          if (existsIndex === -1) {
+            user.rooms.push({ code: roomCode, name: cleanName });
+            await user.save();
+          } else {
+            user.rooms[existsIndex].name = cleanName;
+            user.markModified('rooms');
             await user.save();
           }
-          socket.emit("userRoomsList", user.rooms);
+
+          const roomCodes = user.rooms.map(r => typeof r === 'string' ? r : r.code);
+          const actualRooms = await RoomData.find({ code: { $in: roomCodes } }).lean();
+          const roomMap = {};
+          actualRooms.forEach(ar => { if (ar.code) roomMap[ar.code] = ar.name; });
+
+          const enrichedRooms = user.rooms.map(r => {
+            const code = typeof r === 'string' ? r : r.code;
+            const existingName = typeof r === 'object' && r.name && !r.name.startsWith("ROOM ") ? r.name : null;
+            return {
+              code,
+              name: roomMap[code] || existingName || `ROOM ${code}`
+            };
+          });
+          socket.emit("userRoomsList", enrichedRooms);
         }
       } catch(e) { console.error(e); }
     });
@@ -229,17 +305,24 @@ module.exports = (io) => {
       } catch(e) { console.error(e); }
     });
 
-    socket.on("leaveRoom", async () => {
-      if (socket.roomCode && socket.username) {
-        socket.leave(socket.roomCode);
-        await redis.srem(`room:${socket.roomCode}`, socket.username).catch(() => {});
-        const users = await redis.smembers(`room:${socket.roomCode}`).catch(() => []);
-        io.to(socket.roomCode).emit("roomUsers", users);
-        socket.roomCode = null;
+    socket.on("leaveRoom", async (data) => {
+      const room = (data?.roomCode || socket.roomCode)?.toString().trim().toUpperCase();
+      const user = data?.username || socket.username;
+
+      if (room) {
+        socket.leave(room);
+      }
+      socket.roomCode = null;
+
+      if (room && user) {
+        await redis.srem(`room:${room}`, user).catch(() => {});
+        const liveUsers = await getLiveRoomUsers(room);
+        io.to(room).emit("roomUsers", liveUsers);
+        io.to(room).emit("userLeft", { username: user, roomCode: room });
       }
     });
 
-    const logActivity = async (text, sender, type, mediaUrl = null, mediaType = null, roomCode = null) => {
+    const logActivity = async (text, sender, type, mediaUrl = null, mediaType = null, roomCode = null, duration = 0) => {
       const room = roomCode ? roomCode.toString().trim().toUpperCase() : socket.roomCode;
       if (!room) return null;
       try {
@@ -250,7 +333,8 @@ module.exports = (io) => {
           type,
           time: new Date().toLocaleTimeString(),
           mediaUrl,
-          mediaType
+          mediaType,
+          duration: Number(duration) || 0
         });
         
         // Invalidate activity cache!
@@ -286,20 +370,21 @@ module.exports = (io) => {
             fetch_format: "auto"
           });
           mediaUrl = uploadRes.secure_url;
-          mediaType = uploadRes.resource_type;
+          mediaType = (data.type === 'VOICE' || data.type === 'voice' || data.mediaType === 'audio' || (base64Data && base64Data.startsWith('data:audio'))) ? 'audio' : uploadRes.resource_type;
         } catch(e) {
           console.error("Cloudinary upload failed for drop:", e);
           if (base64Data && base64Data.length < 500000) {
             mediaUrl = base64Data;
-            mediaType = base64Data.startsWith("data:video") || base64Data.startsWith("data:audio") ? "video" : "image";
+            mediaType = base64Data.startsWith("data:audio") ? "audio" : (base64Data.startsWith("data:video") ? "video" : "image");
           }
         }
       }
 
       const displayContent = data.content ? `: "${data.content}"` : "";
-      const act = await logActivity(`Dropped a ${data.type.toLowerCase()}${displayContent}`, data.identity, "drop", mediaUrl, mediaType, room);
+      const dropDuration = data.duration ? Number(data.duration) : 0;
+      const act = await logActivity(`Dropped a ${data.type.toLowerCase()}${displayContent}`, data.identity, "drop", mediaUrl, mediaType, room, dropDuration);
       
-      io.to(room).emit("newDrop", { ...data, _id: act?._id, mediaUrl, mediaType, time: act?.time || new Date().toLocaleTimeString(), createdAt: act?.createdAt || new Date() });
+      io.to(room).emit("newDrop", { ...data, _id: act?._id, mediaUrl, mediaType, duration: dropDuration, time: act?.time || new Date().toLocaleTimeString(), createdAt: act?.createdAt || new Date() });
     });
 
     socket.on("deleteDrop", async (data) => {
@@ -365,7 +450,7 @@ module.exports = (io) => {
             fetch_format: "auto"
           });
           mediaUrl = uploadRes.secure_url;
-          mediaType = uploadRes.resource_type;
+          mediaType = (data.mediaType === 'audio' || (base64Data && base64Data.startsWith('data:audio'))) ? 'audio' : uploadRes.resource_type;
           
           data.mediaUrl = mediaUrl;
           data.mediaType = mediaType;
@@ -373,17 +458,19 @@ module.exports = (io) => {
           console.error("Cloudinary upload failed for chat:", e);
           if (base64Data && base64Data.length < 500000) {
             data.mediaUrl = base64Data;
-            data.mediaType = base64Data.startsWith("data:video") || base64Data.startsWith("data:audio") ? "video" : "image";
+            data.mediaType = base64Data.startsWith("data:audio") ? "audio" : (base64Data.startsWith("data:video") ? "video" : "image");
           }
         }
       }
 
+      const msgDuration = data.duration ? Number(data.duration) : 0;
+      data.duration = msgDuration;
       data.createdAt = new Date();
       data.time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       io.to(room).emit("newChatMessage", data);
       try {
         const { id, ...dbData } = data;
-        await ChatMessage.create({ ...dbData, roomCode: room });
+        await ChatMessage.create({ ...dbData, duration: msgDuration, roomCode: room });
         
         // Invalidate chat cache!
         await redis.del(`cache:chats:${room}`).catch(() => {});
@@ -561,6 +648,27 @@ module.exports = (io) => {
       } catch(e) { console.error(e); }
     });
 
+    socket.on("updateAchievement", async (data) => {
+      const room = data?.roomCode ? data.roomCode.toString().trim().toUpperCase() : socket.roomCode;
+      if (!room || !data.id) return;
+      try {
+        const updateFields = {};
+        if (data.title) updateFields.title = data.title.trim().toUpperCase();
+        if (data.desc !== undefined) updateFields.desc = data.desc.trim();
+        if (data.description !== undefined) {
+          updateFields.description = data.description.trim();
+          if (!data.desc) updateFields.desc = data.description.trim();
+        }
+        const updated = await AchievementData.findOneAndUpdate(
+          { id: data.id, roomCode: room },
+          { $set: updateFields },
+          { new: true }
+        ).lean();
+        await redis.del(`cache:achievements:${room}`).catch(() => {});
+        io.to(room).emit("achievementUpdated", updated || { ...data, ...updateFields });
+      } catch(e) { console.error("Error updating achievement:", e); }
+    });
+
     socket.on("createMemory", async (data) => {
       const room = data?.roomCode ? data.roomCode.toString().trim().toUpperCase() : socket.roomCode;
       if (!room) return;
@@ -584,6 +692,23 @@ module.exports = (io) => {
         await redis.del(`cache:memories:${room}`).catch(() => {});
       } catch(e) { console.error("Mongo Error:", e); }
       io.to(room).emit("newMemory", data);
+    });
+
+    socket.on("updateMemory", async (data) => {
+      const room = data?.roomCode ? data.roomCode.toString().trim().toUpperCase() : socket.roomCode;
+      if (!room || !data.id) return;
+      try {
+        const updateFields = {};
+        if (data.title) updateFields.title = data.title.trim();
+        if (data.caption !== undefined) updateFields.caption = data.caption.trim();
+        const updated = await MemoryData.findOneAndUpdate(
+          { id: data.id, roomCode: room },
+          { $set: updateFields },
+          { new: true }
+        ).lean();
+        await redis.del(`cache:memories:${room}`).catch(() => {});
+        io.to(room).emit("memoryUpdated", updated || { ...data, ...updateFields });
+      } catch(e) { console.error("Error updating memory:", e); }
     });
 
     socket.on("deleteMemory", async (data) => {
@@ -619,12 +744,8 @@ module.exports = (io) => {
     socket.on("getRoomUsers", async (roomCode) => {
       const room = roomCode ? roomCode.toString().trim().toUpperCase() : socket.roomCode;
       if (room) {
-        try {
-          const users = await redis.smembers(`room:${room}`);
-          socket.emit("roomUsers", users);
-        } catch (e) {
-          socket.emit("roomUsers", socket.username ? [socket.username] : []);
-        }
+        const users = await getLiveRoomUsers(room);
+        socket.emit("roomUsers", users);
       }
     });
 
@@ -708,31 +829,10 @@ module.exports = (io) => {
       console.log(`Client disconnected: ${socket.id} (user: ${user || 'anonymous'}, room: ${room || 'none'}, reason: ${reason})`);
 
       if (room && user) {
-        // 15-second grace period: prevents active partners from flickering to INACTIVE
-        // if the client is reconnecting, switching from Wi-Fi to 4G, or has phone screen locked
-        setTimeout(async () => {
-          const roomSockets = io.sockets.adapter.rooms.get(room);
-          let userStillInRoom = false;
-          if (roomSockets) {
-            for (const sockId of roomSockets) {
-              const sock = io.sockets.sockets.get(sockId);
-              if (sock && sock.username === user) {
-                userStillInRoom = true;
-                break;
-              }
-            }
-          }
-
-          if (!userStillInRoom) {
-            try {
-              await redis.srem(`room:${room}`, user);
-              const users = await redis.smembers(`room:${room}`);
-              io.to(room).emit("roomUsers", users);
-            } catch (err) {
-              console.error("Redis disconnect error:", err);
-            }
-          }
-        }, 15000);
+        await redis.srem(`room:${room}`, user).catch(() => {});
+        const liveUsers = await getLiveRoomUsers(room);
+        io.to(room).emit("roomUsers", liveUsers);
+        io.to(room).emit("userLeft", { username: user, roomCode: room });
       }
     });
   });

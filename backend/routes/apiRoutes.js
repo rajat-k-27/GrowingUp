@@ -85,15 +85,41 @@ router.post('/users/:username/rooms', async (req, res) => {
 
     let room = await RoomData.findOne({ code: roomCode });
     if (!room) {
-      room = await RoomData.create({ code: roomCode, name: roomName || "Unnamed Room", createdBy: username });
+      room = await RoomData.create({
+        code: roomCode,
+        name: roomName && roomName.trim() ? roomName.trim() : `ROOM ${roomCode}`,
+        createdBy: username
+      });
+    } else if (roomName && roomName.trim() && !roomName.startsWith("ROOM ") && roomName !== "Unnamed Room") {
+      room.name = roomName.trim();
+      await room.save();
     }
     
-    const exists = user.rooms.find(r => r.code === roomCode);
-    if (!exists) {
-      user.rooms.push({ code: roomCode, name: room.name });
+    const cleanName = room.name || `ROOM ${roomCode}`;
+    const existsIndex = user.rooms.findIndex(r => (typeof r === 'string' ? r : r.code) === roomCode);
+    if (existsIndex === -1) {
+      user.rooms.push({ code: roomCode, name: cleanName });
+      await user.save();
+    } else {
+      user.rooms[existsIndex].name = cleanName;
+      user.markModified('rooms');
       await user.save();
     }
-    res.json(user.rooms);
+
+    const roomCodes = user.rooms.map(r => typeof r === 'string' ? r : r.code);
+    const actualRooms = await RoomData.find({ code: { $in: roomCodes } }).lean();
+    const roomMap = {};
+    actualRooms.forEach(ar => { if (ar.code) roomMap[ar.code] = ar.name; });
+
+    const enrichedRooms = user.rooms.map(r => {
+      const code = typeof r === 'string' ? r : r.code;
+      const existingName = typeof r === 'object' && r.name && !r.name.startsWith("ROOM ") ? r.name : null;
+      return {
+        code,
+        name: roomMap[code] || existingName || `ROOM ${code}`
+      };
+    });
+    res.json(enrichedRooms);
   } catch (error) {
     res.status(500).json({ error: "Server error" });
   }
